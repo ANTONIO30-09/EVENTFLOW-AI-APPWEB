@@ -1,11 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Plus, Search, Loader2, Package, SearchX, QrCode, Edit, Trash2, RefreshCw } from "lucide-react";
+import { Plus, Search, Loader2, Package, SearchX, QrCode, Edit, Trash2, RefreshCw, Sparkles } from "lucide-react";
 import { motion } from "framer-motion";
 import { useInventory } from "@/features/inventory/hooks/useInventory";
 import InventoryModal from "@/features/inventory/components/InventoryModal";
 import QRModal from "@/features/inventory/components/QRModal";
+import AutoInventoryModal from "@/features/inventory/components/AutoInventoryModal";
 import {
   InventoryItem,
   InventoryCategory,
@@ -29,6 +30,7 @@ export default function InventoryPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [itemToEdit, setItemToEdit] = useState<InventoryItem | null>(null);
   const [qrItem, setQrItem] = useState<InventoryItem | null>(null);
+  const [isAutoOpen, setIsAutoOpen] = useState(false);
 
   const totalUnits = useMemo(() => items.reduce((sum, i) => sum + (i.quantity || 0), 0), [items]);
   const inUseCount = useMemo(() => items.filter((i) => i.status === "en_uso").length, [items]);
@@ -124,6 +126,13 @@ export default function InventoryPage() {
             <option key={value} value={value} className="bg-[#0d131f]">{label}</option>
           ))}
         </select>
+        <button
+          onClick={() => setIsAutoOpen(true)}
+          className="flex items-center justify-center gap-2 bg-white/5 border border-white/10 text-white font-bold text-sm py-3 px-5 rounded-xl hover:bg-white/10 hover:border-brand-bronze transition-all"
+        >
+          <Sparkles size={16} className="text-brand-bronze" />
+          Autocompletar según invitados
+        </button>
       </div>
 
       {loading ? (
@@ -157,6 +166,7 @@ export default function InventoryPage() {
                   <th className="px-4 py-4 font-bold">Cant.</th>
                   <th className="px-4 py-4 font-bold">Estado</th>
                   <th className="px-4 py-4 font-bold">Usos</th>
+                  <th className="px-4 py-4 font-bold">Reposición</th>
                   <th className="px-6 py-4 font-bold text-right">Acciones</th>
                 </tr>
               </thead>
@@ -175,6 +185,7 @@ export default function InventoryPage() {
                       </span>
                     </td>
                     <td className="px-4 py-4 text-brand-porcelain/70">{item.timesUsed ?? 0}</td>
+                    <td className="px-4 py-4 text-brand-porcelain/70">{item.replacementCostBs != null ? `Bs. ${item.replacementCostBs}` : "—"}</td>
                     <td className="px-6 py-4">
                       <div className="flex items-center justify-end gap-2">
                         <button
@@ -209,6 +220,10 @@ export default function InventoryPage() {
           onItemSaved={reload}
           itemToEdit={itemToEdit}
         />
+      )}
+
+      {isAutoOpen && (
+        <AutoInventoryModal items={items} onClose={() => setIsAutoOpen(false)} onSaved={reload} />
       )}
 
       {qrItem && <QRModal item={qrItem} onClose={() => setQrItem(null)} />}

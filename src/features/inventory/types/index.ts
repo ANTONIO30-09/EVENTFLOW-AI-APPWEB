@@ -20,6 +20,7 @@ export interface InventoryItem {
   quantity: number;
   status: InventoryStatus;
   timesUsed: number;
+  replacementCostBs?: number;
   notes?: string;
   scans?: Record<string, string>;
   adminId: string;
@@ -55,3 +56,14 @@ export const NEXT_STATUS_ACTION: Record<InventoryStatus, string> = {
   en_uso: "Marcar usado",
   usado: "Reutilizar",
 };
+
+export interface EventDamage {
+  id?: string;
+  eventId: string;
+  itemId: string;
+  itemName: string;
+  qty: number;
+  unitCostBs: number;
+  reportedBy: string;
+  createdAt: number;
+}

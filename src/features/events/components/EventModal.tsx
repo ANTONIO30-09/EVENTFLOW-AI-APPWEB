@@ -1,14 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { X, Loader2, CalendarDays, MapPin, Type, Users, Map, ArrowLeft } from "lucide-react";
+import { X, Loader2, CalendarDays, MapPin, Type, Users, Map, ArrowLeft, Ruler, Wallet } from "lucide-react";
 import { createEvent, updateEvent } from "../services/eventService";
 import { useAuth } from "@/shared/lib/AuthContext";
-import { AdminEvent } from "../types";
+import { AdminEvent, SETUP_LABELS } from "../types";
+import { calculateMaxCapacity, calculateUsableArea } from "../lib/eventCalculations";
 
 const MapPicker = dynamic(() => import("@/shared/components/ui/MapPicker"), { ssr: false });
 
@@ -21,7 +22,18 @@ const eventSchema = z.object({
   guestCount: z.number().min(1, "Debe haber al menos 1 invitado"),
   lat: z.number().optional(),
   lng: z.number().optional(),
+  totalAreaM2: z.number().min(0).optional(),
+  nonUsableAreaM2: z.number().min(0).optional(),
+  setupType: z.enum(["banquet", "imperial", "cocktail", "auditorium"]).optional(),
+  securityDepositBs: z.number().min(0).optional(),
 });
+
+// Campo numerico vacio -> undefined (Firestore no acepta NaN ni undefined guardados)
+const optionalNumber = (v: unknown) =>
+  v === "" || v == null || Number.isNaN(Number(v)) ? undefined : Number(v);
+
+const fieldClass =
+  "w-full bg-[#0d131f]/60 border border-white/10 text-white rounded-xl py-3 px-4 focus:outline-none focus:border-brand-bronze transition-colors text-sm";
 
 type EventFormValues = z.infer<typeof eventSchema>;
 
@@ -40,13 +52,26 @@ export default function EventModal({ onClose, onEventSaved, eventToEdit }: Props
   const { register, handleSubmit, control, setValue, formState: { errors, isSubmitting } } = useForm<EventFormValues>({
     resolver: zodResolver(eventSchema),
     defaultValues: eventToEdit 
-      ? { ...eventToEdit } 
-      : { type: "boda", guestCount: 50, customType: "" }
+      ? { ...eventToEdit, ...eventToEdit.venueConfig } 
+      : { type: "boda", guestCount: 50, customType: "", setupType: "banquet" }
   });
 
   const selectedType = useWatch({ control, name: "type" });
   const currentLat = useWatch({ control, name: "lat" });
   const currentLng = useWatch({ control, name: "lng" });
+  const totalArea = useWatch({ control, name: "totalAreaM2" });
+  const nonUsable = useWatch({ control, name: "nonUsableAreaM2" });
+  const setup = useWatch({ control, name: "setupType" });
+  const watchedGuests = useWatch({ control, name: "guestCount" });
+
+  const spaceSummary = useMemo(() => {
+    if (!totalArea || totalArea <= 0) return null;
+    const type = setup ?? "banquet";
+    return {
+      usable: calculateUsableArea(totalArea, nonUsable ?? 0),
+      max: calculateMaxCapacity(totalArea, nonUsable ?? 0, type),
+    };
+  }, [totalArea, nonUsable, setup]);
 
   useEffect(() => {
     if (showMap) {
@@ -68,10 +93,25 @@ export default function EventModal({ onClose, onEventSaved, eventToEdit }: Props
       setError(null);
       if (!user) throw new Error("No user");
       
+      const { totalAreaM2, nonUsableAreaM2, setupType, securityDepositBs, ...rest } = data;
+      const payload = {
+        ...rest,
+        ...(totalAreaM2
+          ? {
+              venueConfig: {
+                totalAreaM2,
+                nonUsableAreaM2: nonUsableAreaM2 ?? 0,
+                setupType: setupType ?? "banquet",
+                securityDepositBs: securityDepositBs ?? 0,
+              },
+            }
+          : {}),
+      };
+
       if (eventToEdit && eventToEdit.id) {
-        await updateEvent(eventToEdit.id, data);
+        await updateEvent(eventToEdit.id, payload);
       } else {
-        await createEvent({ ...data, adminId: user.uid });
+        await createEvent({ ...payload, adminId: user.uid });
       }
       onEventSaved();
       onClose();
@@ -112,11 +152,11 @@ export default function EventModal({ onClose, onEventSaved, eventToEdit }: Props
         {error && <div className="mb-4 p-3 bg-red-500/10 border border-red-500/20 text-red-400 text-xs rounded-xl text-center shrink-0 z-20">{error}</div>}
 
         {/* Área de contenido */}
-        <div className="flex-1 min-h-0 relative">
+        <div className="flex-1 min-h-0 relative flex flex-col">
           
           {/* VISTA 1: FORMULARIO (Renderizado normal para que aporte altura) */}
           {!showMap && (
-            <form onSubmit={handleSubmit(onSubmit)} className="w-full flex flex-col gap-4 overflow-y-auto no-scrollbar pr-1 pb-2">
+            <form onSubmit={handleSubmit(onSubmit)} className="w-full flex-1 min-h-0 flex flex-col gap-4 overflow-y-auto no-scrollbar pr-1 pb-2">
               
               <div className="group">
                 <label className="text-xs text-brand-porcelain/60 font-medium mb-1 block">Nombre del Evento</label>
@@ -181,7 +221,54 @@ export default function EventModal({ onClose, onEventSaved, eventToEdit }: Props
                 {errors.location && <p className="text-red-400 text-[10px] mt-1 ml-1">{errors.location.message}</p>}
               </div>
 
-              <div className="mt-4 pt-2 shrink-0">
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col gap-3">
+                <p className="text-[11px] font-black uppercase tracking-wider text-brand-bronze flex items-center gap-2">
+                  <Ruler size={14} /> Dimensiones y garantía del salón
+                </p>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-brand-porcelain/60 font-medium mb-1 block">Área total (m²)</label>
+                    <input type="number" min={0} step="any" placeholder="300" {...register("totalAreaM2", { setValueAs: optionalNumber })} className={fieldClass} />
+                  </div>
+                  <div>
+                    <label className="text-xs text-brand-porcelain/60 font-medium mb-1 block">No utilizable (m²)</label>
+                    <input type="number" min={0} step="any" placeholder="60" {...register("nonUsableAreaM2", { setValueAs: optionalNumber })} className={fieldClass} />
+                  </div>
+                </div>
+                <p className="text-[10px] text-brand-porcelain/40 -mt-1">No utilizable: tarima, barra, pasillos y servicios.</p>
+
+                <div>
+                  <label className="text-xs text-brand-porcelain/60 font-medium mb-1 block">Tipo de montaje</label>
+                  <select {...register("setupType")} className={`${fieldClass} appearance-none`}>
+                    {Object.entries(SETUP_LABELS).map(([value, label]) => (
+                      <option key={value} value={value} className="bg-[#0d131f]">{label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs text-brand-porcelain/60 font-medium mb-1 block">Garantía recibida (Bs.)</label>
+                  <div className="relative">
+                    <Wallet className="absolute left-4 top-1/2 -translate-y-1/2 text-brand-porcelain/30" size={18} />
+                    <input type="number" min={0} step="any" placeholder="2000" {...register("securityDepositBs", { setValueAs: optionalNumber })} className={`${fieldClass} !pl-11`} />
+                  </div>
+                </div>
+
+                {spaceSummary && (
+                  <div className="rounded-xl bg-brand-bronze/10 border border-brand-bronze/30 px-4 py-3 text-xs text-brand-porcelain/80">
+                    Área útil: <span className="font-bold text-white">{spaceSummary.usable} m²</span> — Capacidad recomendada:{" "}
+                    <span className="font-bold text-white">{spaceSummary.max} invitados</span>
+                    {watchedGuests > spaceSummary.max && (
+                      <p className="mt-1 text-yellow-400 font-bold">
+                        Los {watchedGuests} invitados estimados superan la capacidad recomendada.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="sticky bottom-0 mt-2 pt-4 pb-1 shrink-0 bg-gradient-to-t from-[#0d131f] via-[#0d131f]/95 to-transparent">
                 <button type="submit" disabled={isSubmitting} className="w-full bg-gradient-to-r from-brand-bronze to-[#FFD700] text-brand-night font-black py-4 rounded-xl hover:scale-[1.02] transition-transform disabled:opacity-50 flex justify-center items-center shadow-[0_0_20px_rgba(184,134,62,0.3)]">
                   {isSubmitting ? <Loader2 className="animate-spin" size={20} /> : (eventToEdit ? "Guardar Cambios" : "Crear Evento")}
                 </button>

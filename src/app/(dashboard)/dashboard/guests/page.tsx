@@ -1,5 +1,7 @@
 "use client";
 
+import CapacityBanner from "@/features/events/components/CapacityBanner";
+
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Plus, Search, Loader2, Users, SearchX, QrCode, Edit, Trash2, ClipboardPaste, FileText, CalendarDays } from "lucide-react";
@@ -129,6 +131,11 @@ export default function GuestsPage() {
             ))}
           </div>
 
+          <CapacityBanner
+            venue={currentEvent?.venueConfig}
+            people={guests.reduce((s, g) => s + 1 + (g.companions || 0), 0)}
+          />
+
           <div className="flex flex-col lg:flex-row gap-4 lg:items-center">
             <select value={eventId ?? ""} onChange={(e) => setSelectedEventId(e.target.value)} className={selectClass}>
               {events.map((e) => (
@@ -238,7 +245,7 @@ export default function GuestsPage() {
       )}
 
       {isImportOpen && eventId && currentEvent && (
-        <ImportGuestsModal eventId={eventId} eventName={currentEvent.name} existing={guests} onClose={() => setIsImportOpen(false)} onImported={reload} />
+        <ImportGuestsModal eventId={eventId} eventName={currentEvent.name} existing={guests} venue={currentEvent.venueConfig} onClose={() => setIsImportOpen(false)} onImported={reload} />
       )}
 
       {isFormOpen && eventId && (

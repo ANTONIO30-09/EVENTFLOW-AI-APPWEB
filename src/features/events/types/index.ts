@@ -15,5 +15,22 @@ export interface AdminEvent {
   assignedUserIds?: string[];
   distributionApproved?: boolean;
   distributionSource?: string;
+  venueConfig?: VenueConfig;
   createdAt: number;
 }
+
+export type SetupType = "banquet" | "imperial" | "cocktail" | "auditorium";
+
+export interface VenueConfig {
+  totalAreaM2: number;
+  nonUsableAreaM2: number;
+  setupType: SetupType;
+  securityDepositBs: number;
+}
+
+export const SETUP_LABELS: Record<SetupType, string> = {
+  banquet: "Banquete (mesas redondas)",
+  imperial: "Imperial (mesas rectangulares)",
+  cocktail: "Coctel (de pie)",
+  auditorium: "Auditorio (solo sillas)",
+};

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { X, Loader2, ClipboardPaste, AlertTriangle } from "lucide-react";
 import { Guest } from "../types";
+import { VenueConfig } from "@/features/events/types";
+import CapacityBanner from "@/features/events/components/CapacityBanner";
 import { parseGuestText, ParsedRow, RowStatus } from "../lib/parseGuests";
 import { importGuests } from "../services/guestService";
 
@@ -10,6 +12,7 @@ interface Props {
   eventId: string;
   eventName: string;
   existing: Guest[];
+  venue?: VenueConfig;
   onClose: () => void;
   onImported: () => void;
 }
@@ -33,7 +36,7 @@ María López - 71234567
 Carlos Ruiz, 68765432
 3) Ana Torrez +591 72345678`;
 
-export default function ImportGuestsModal({ eventId, eventName, existing, onClose, onImported }: Props) {
+export default function ImportGuestsModal({ eventId, eventName, existing, venue, onClose, onImported }: Props) {
   const [text, setText] = useState("");
   const [rows, setRows] = useState<ParsedRow[] | null>(null);
   const [importing, setImporting] = useState(false);
@@ -145,6 +148,13 @@ export default function ImportGuestsModal({ eventId, eventName, existing, onClos
                 <p>{error}</p>
               </div>
             )}
+
+            <div className="mt-3">
+              <CapacityBanner
+                venue={venue}
+                people={existing.reduce((s, g) => s + 1 + (g.companions || 0), 0) + importable.length}
+              />
+            </div>
 
             <div className="flex gap-3 mt-4">
               <button onClick={() => setRows(null)} disabled={importing} className="flex-1 py-3 bg-white/5 border border-white/10 rounded-xl text-sm font-bold text-white hover:bg-white/10 transition-all disabled:opacity-60">
