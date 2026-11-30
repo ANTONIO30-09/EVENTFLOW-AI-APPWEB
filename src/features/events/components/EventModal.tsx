@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -10,6 +11,8 @@ import { createEvent, updateEvent } from "../services/eventService";
 import { useAuth } from "@/shared/lib/AuthContext";
 import { AdminEvent, SETUP_LABELS } from "../types";
 import { calculateMaxCapacity, calculateUsableArea } from "../lib/eventCalculations";
+import { useVenues } from "@/features/venues/hooks/useVenues";
+import { Venue } from "@/features/venues/types";
 
 const MapPicker = dynamic(() => import("@/shared/components/ui/MapPicker"), { ssr: false });
 
@@ -26,6 +29,9 @@ const eventSchema = z.object({
   nonUsableAreaM2: z.number().min(0).optional(),
   setupType: z.enum(["banquet", "imperial", "cocktail", "auditorium"]).optional(),
   securityDepositBs: z.number().min(0).optional(),
+  capacityOverride: z.number().min(0).optional(),
+  venueId: z.string().optional(),
+  venueName: z.string().optional(),
 });
 
 // Campo numerico vacio -> undefined (Firestore no acepta NaN ni undefined guardados)
@@ -63,15 +69,45 @@ export default function EventModal({ onClose, onEventSaved, eventToEdit }: Props
   const nonUsable = useWatch({ control, name: "nonUsableAreaM2" });
   const setup = useWatch({ control, name: "setupType" });
   const watchedGuests = useWatch({ control, name: "guestCount" });
+  const capOverride = useWatch({ control, name: "capacityOverride" });
+  const selectedVenueId = useWatch({ control, name: "venueId" });
+  const { venues } = useVenues();
+  const autoApplied = useRef(false);
+
+  const applyVenue = useCallback(
+    (venue?: Venue) => {
+      if (!venue) {
+        setValue("venueId", "");
+        setValue("venueName", "");
+        setValue("capacityOverride", undefined);
+        return;
+      }
+      setValue("venueId", venue.id ?? "");
+      setValue("venueName", venue.name);
+      setValue("totalAreaM2", venue.totalAreaM2);
+      setValue("nonUsableAreaM2", venue.nonUsableAreaM2);
+      setValue("setupType", venue.defaultSetupType);
+      setValue("capacityOverride", venue.capacityOverride);
+      if (venue.address) setValue("location", venue.address, { shouldValidate: true });
+    },
+    [setValue]
+  );
+
+  // Con un solo salon registrado, se elige solo al crear un evento nuevo
+  useEffect(() => {
+    if (eventToEdit || autoApplied.current || venues.length !== 1) return;
+    autoApplied.current = true;
+    applyVenue(venues[0]);
+  }, [venues, eventToEdit, applyVenue]);
 
   const spaceSummary = useMemo(() => {
     if (!totalArea || totalArea <= 0) return null;
     const type = setup ?? "banquet";
     return {
       usable: calculateUsableArea(totalArea, nonUsable ?? 0),
-      max: calculateMaxCapacity(totalArea, nonUsable ?? 0, type),
+      max: capOverride || calculateMaxCapacity(totalArea, nonUsable ?? 0, type),
     };
-  }, [totalArea, nonUsable, setup]);
+  }, [totalArea, nonUsable, setup, capOverride]);
 
   useEffect(() => {
     if (showMap) {
@@ -93,7 +129,7 @@ export default function EventModal({ onClose, onEventSaved, eventToEdit }: Props
       setError(null);
       if (!user) throw new Error("No user");
       
-      const { totalAreaM2, nonUsableAreaM2, setupType, securityDepositBs, ...rest } = data;
+      const { totalAreaM2, nonUsableAreaM2, setupType, securityDepositBs, capacityOverride, ...rest } = data;
       const payload = {
         ...rest,
         ...(totalAreaM2
@@ -103,6 +139,7 @@ export default function EventModal({ onClose, onEventSaved, eventToEdit }: Props
                 nonUsableAreaM2: nonUsableAreaM2 ?? 0,
                 setupType: setupType ?? "banquet",
                 securityDepositBs: securityDepositBs ?? 0,
+                ...(capacityOverride ? { capacityOverride } : {}),
               },
             }
           : {}),
@@ -225,6 +262,28 @@ export default function EventModal({ onClose, onEventSaved, eventToEdit }: Props
                 <p className="text-[11px] font-black uppercase tracking-wider text-brand-bronze flex items-center gap-2">
                   <Ruler size={14} /> Dimensiones y garantía del salón
                 </p>
+
+                {venues.length > 0 ? (
+                  <div>
+                    <label className="text-xs text-brand-porcelain/60 font-medium mb-1 block">Salón</label>
+                    <select
+                      value={selectedVenueId ?? ""}
+                      onChange={(e) => applyVenue(venues.find((v) => v.id === e.target.value))}
+                      className={`${fieldClass} appearance-none`}
+                    >
+                      <option value="" className="bg-[#0d131f]">Otro / ingresar medidas manualmente</option>
+                      {venues.map((v) => (
+                        <option key={v.id} value={v.id} className="bg-[#0d131f]">{v.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-brand-porcelain/50">
+                    ¿Usas siempre el mismo local?{" "}
+                    <Link href="/dashboard/venues" className="text-brand-bronze font-bold hover:underline">Registra tu salón</Link>{" "}
+                    y las medidas se llenarán solas.
+                  </p>
+                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>

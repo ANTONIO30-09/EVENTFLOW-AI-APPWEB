@@ -16,6 +16,8 @@ export interface AdminEvent {
   distributionApproved?: boolean;
   distributionSource?: string;
   venueConfig?: VenueConfig;
+  venueId?: string;
+  venueName?: string;
   createdAt: number;
 }
 
@@ -26,6 +28,7 @@ export interface VenueConfig {
   nonUsableAreaM2: number;
   setupType: SetupType;
   securityDepositBs: number;
+  capacityOverride?: number;
 }
 
 export const SETUP_LABELS: Record<SetupType, string> = {

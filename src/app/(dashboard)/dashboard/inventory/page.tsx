@@ -7,6 +7,8 @@ import { useInventory } from "@/features/inventory/hooks/useInventory";
 import InventoryModal from "@/features/inventory/components/InventoryModal";
 import QRModal from "@/features/inventory/components/QRModal";
 import AutoInventoryModal from "@/features/inventory/components/AutoInventoryModal";
+import EventInventoryPanel from "@/features/inventory/components/EventInventoryPanel";
+import { useEvents } from "@/features/events/hooks/useEvents";
 import {
   InventoryItem,
   InventoryCategory,
@@ -24,6 +26,9 @@ const STATUS_STYLES: Record<InventoryStatus, string> = {
 
 export default function InventoryPage() {
   const { items, loading, reload, removeItem, advanceStatus } = useInventory();
+  const { events } = useEvents();
+  const [viewEventId, setViewEventId] = useState("");
+  const [panelKey, setPanelKey] = useState(0);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<InventoryCategory | "todas">("todas");
   const [statusFilter, setStatusFilter] = useState<InventoryStatus | "todos">("todos");
@@ -94,6 +99,26 @@ export default function InventoryPage() {
         </button>
       </motion.div>
 
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <span className="text-xs font-bold uppercase tracking-wider text-brand-porcelain/50">Ver</span>
+        <select value={viewEventId} onChange={(e) => setViewEventId(e.target.value)} className={selectClass}>
+          <option value="" className="bg-[#0d131f]">Stock general (todo lo que tengo)</option>
+          {events.map((e) => (
+            <option key={e.id} value={e.id} className="bg-[#0d131f]">Evento: {e.name}</option>
+          ))}
+        </select>
+      </div>
+
+      {viewEventId ? (
+        <EventInventoryPanel
+          key={panelKey}
+          eventId={viewEventId}
+          eventName={events.find((e) => e.id === viewEventId)?.name ?? ""}
+          stock={items}
+          onCalculate={() => setIsAutoOpen(true)}
+        />
+      ) : (
+        <>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {kpis.map((kpi) => (
           <div key={kpi.label} className="bg-white/[0.04] backdrop-blur-2xl border border-white/10 p-6 rounded-[2rem] shadow-[0_8px_32px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.1)]">
@@ -131,7 +156,7 @@ export default function InventoryPage() {
           className="flex items-center justify-center gap-2 bg-white/5 border border-white/10 text-white font-bold text-sm py-3 px-5 rounded-xl hover:bg-white/10 hover:border-brand-bronze transition-all"
         >
           <Sparkles size={16} className="text-brand-bronze" />
-          Autocompletar según invitados
+          Calcular para un evento
         </button>
       </div>
 
@@ -214,16 +239,25 @@ export default function InventoryPage() {
         </div>
       )}
 
+        </>
+      )}
+
       {isModalOpen && (
         <InventoryModal
           onClose={() => setIsModalOpen(false)}
           onItemSaved={reload}
           itemToEdit={itemToEdit}
+          existingItems={items}
         />
       )}
 
       {isAutoOpen && (
-        <AutoInventoryModal items={items} onClose={() => setIsAutoOpen(false)} onSaved={reload} />
+        <AutoInventoryModal
+          items={items}
+          defaultEventId={viewEventId || undefined}
+          onClose={() => setIsAutoOpen(false)}
+          onSaved={() => setPanelKey((k) => k + 1)}
+        />
       )}
 
       {qrItem && <QRModal item={qrItem} onClose={() => setQrItem(null)} />}

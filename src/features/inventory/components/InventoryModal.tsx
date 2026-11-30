@@ -9,6 +9,7 @@ import { useAuth } from "@/shared/lib/AuthContext";
 import { createItem, updateItem } from "../services/inventoryService";
 import { InventoryItem, CATEGORY_LABELS, STATUS_LABELS, INVENTORY_CATEGORIES } from "../types";
 import { INVENTORY_CATALOG, findCatalogEntry } from "../catalog";
+import { stockKey } from "../lib/matchStock";
 
 const itemSchema = z.object({
   name: z.string().min(2, "El nombre debe tener al menos 2 caracteres"),
@@ -24,12 +25,13 @@ interface Props {
   onClose: () => void;
   onItemSaved: () => void;
   itemToEdit?: InventoryItem | null;
+  existingItems?: InventoryItem[];
 }
 
 const inputClass =
   "w-full bg-white/[0.04] border border-white/10 rounded-xl py-3 px-4 text-sm text-white placeholder:text-brand-porcelain/40 focus:outline-none focus:border-brand-bronze/60 transition-colors";
 
-export default function InventoryModal({ onClose, onItemSaved, itemToEdit }: Props) {
+export default function InventoryModal({ onClose, onItemSaved, itemToEdit, existingItems }: Props) {
   const { user } = useAuth();
   const [error, setError] = useState<string | null>(null);
 
@@ -65,7 +67,19 @@ export default function InventoryModal({ onClose, onItemSaved, itemToEdit }: Pro
       if (itemToEdit && itemToEdit.id) {
         await updateItem(itemToEdit.id, payload);
       } else {
-        await createItem({ ...payload, adminId: user.uid });
+        const dup = existingItems?.find(
+          (i) => stockKey(i.name) === stockKey(payload.name) && i.category === payload.category
+        );
+        if (
+          dup?.id &&
+          window.confirm(
+            `Ya tienes "${dup.name}" con ${dup.quantity} unidades.\n\n¿Sumar ${payload.quantity} a ese ítem en lugar de crear otra fila?\n(Aceptar = sumar · Cancelar = crear una fila aparte)`
+          )
+        ) {
+          await updateItem(dup.id, { quantity: dup.quantity + payload.quantity });
+        } else {
+          await createItem({ ...payload, adminId: user.uid });
+        }
       }
       onItemSaved();
       onClose();

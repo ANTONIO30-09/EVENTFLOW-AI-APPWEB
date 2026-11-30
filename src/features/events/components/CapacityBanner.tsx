@@ -1,6 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import { VenueConfig } from "../types";
-import { calculateMaxCapacity } from "../lib/eventCalculations";
+import { effectiveCapacity } from "../lib/eventCalculations";
 
 interface Props {
   people: number;
@@ -10,7 +10,7 @@ interface Props {
 // Avisa cuando las personas (invitados + acompanantes) superan el aforo del salon.
 export default function CapacityBanner({ people, venue }: Props) {
   if (!venue || !venue.totalAreaM2) return null;
-  const max = calculateMaxCapacity(venue.totalAreaM2, venue.nonUsableAreaM2, venue.setupType);
+  const max = effectiveCapacity(venue);
   if (max <= 0 || people <= max) return null;
 
   const critical = people > max * 1.15;

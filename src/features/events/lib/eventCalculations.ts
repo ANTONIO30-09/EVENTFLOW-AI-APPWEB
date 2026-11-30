@@ -62,3 +62,11 @@ export const suggestInventory = (
 
 export const settlementBalance = (depositBs: number, totalDamagesBs: number) =>
   depositBs - totalDamagesBs; // >0 devolver, <0 cobrar saldo extra
+
+// Si el dueño definio un aforo propio, manda sobre el calculo
+export const effectiveCapacity = (v: {
+  totalAreaM2: number;
+  nonUsableAreaM2: number;
+  setupType: SetupType;
+  capacityOverride?: number;
+}) => v.capacityOverride || calculateMaxCapacity(v.totalAreaM2, v.nonUsableAreaM2, v.setupType);

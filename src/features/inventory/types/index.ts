@@ -67,3 +67,16 @@ export interface EventDamage {
   reportedBy: string;
   createdAt: number;
 }
+
+// Lo que un evento necesita (no es stock). itemId "" = sin coincidencia en el stock
+export interface EventItem {
+  id?: string;
+  adminId: string;
+  eventId: string;
+  itemId: string;
+  name: string;
+  category: InventoryCategory;
+  qty: number;
+  unitCostBs: number;
+  createdAt: number;
+}
