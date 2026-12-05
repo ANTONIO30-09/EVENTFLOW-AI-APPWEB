@@ -1,9 +1,26 @@
 "use client";
 
-import { Loader2, Trash2, Sparkles, ClipboardList } from "lucide-react";
+import { AlertTriangle, Armchair, Check, ClipboardList, Sparkles, Trash2 } from "lucide-react";
 import { useEventItems } from "../hooks/useEventItems";
+import { useSeatingTables } from "../hooks/useSeatingTables";
 import { findStockMatch } from "../lib/matchStock";
 import { InventoryItem, CATEGORY_LABELS } from "../types";
+import Button, { IconButton } from "@/shared/components/ui/Button";
+import DataTable, { Cell, Row } from "@/shared/components/ui/DataTable";
+import EmptyState, { LoadError } from "@/shared/components/ui/EmptyState";
+import KpiCard, { KpiStrip } from "@/shared/components/ui/KpiCard";
+import Loading from "@/shared/components/ui/Loading";
+import StatusPill from "@/shared/components/ui/StatusPill";
+
+const COLUMNS = [
+  { label: "Ítem" },
+  { label: "Categoría" },
+  { label: "Necesito", align: "right" as const },
+  { label: "En stock", align: "right" as const },
+  { label: "Cobertura" },
+  { label: "Reposición", align: "right" as const },
+  { label: "Quitar", align: "right" as const },
+];
 
 interface Props {
   eventId: string;
@@ -13,7 +30,8 @@ interface Props {
 }
 
 export default function EventInventoryPanel({ eventId, eventName, stock, onCalculate }: Props) {
-  const { items, loading, removeItem } = useEventItems(eventId);
+  const { items, loading, error, reload, removeItem } = useEventItems(eventId);
+  const { tables, loading: loadingTables, generating, generate } = useSeatingTables(eventId, items);
 
   const rows = items.map((e) => {
     const m = findStockMatch(stock, e.name);
@@ -23,88 +41,76 @@ export default function EventInventoryPanel({ eventId, eventName, stock, onCalcu
   const units = rows.reduce((s, r) => s + r.qty, 0);
   const short = rows.filter((r) => r.missing > 0).length;
 
-  const kpis = [
-    { label: "Ítems del evento", value: rows.length, alert: false },
-    { label: "Unidades necesarias", value: units, alert: false },
-    { label: "Ítems con faltante", value: short, alert: short > 0 },
-  ];
-
-  if (loading) {
-    return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-brand-bronze" size={40} /></div>;
+  if (loading) return <Loading label="Cargando los ítems del evento" />;
+  if (error) return <LoadError what="los ítems del evento" onRetry={reload} />;
+  if (rows.length === 0) {
+    return (
+      <EmptyState
+        icon={ClipboardList}
+        title="Este evento aún no tiene ítems"
+        description="Calcula lo que necesita según sus invitados y su montaje. Verás qué tienes en stock y qué te falta."
+        action={<Button icon={Sparkles} onClick={onCalculate}>Calcular necesidades</Button>}
+      />
+    );
   }
 
   return (
     <>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <p className="text-sm text-brand-porcelain/60">
-          Lo que necesita <span className="font-bold text-white">{eventName}</span>. Esta lista no modifica tu stock general.
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[15px] text-soft">
+          Lo que necesita <strong className="font-semibold text-brand-porcelain">{eventName}</strong>. Esta lista no modifica tu stock.
         </p>
-        <button onClick={onCalculate} className="flex items-center justify-center gap-2 bg-white/5 border border-white/10 text-white font-bold text-sm py-3 px-5 rounded-xl hover:bg-white/10 hover:border-brand-bronze transition-all">
-          <Sparkles size={16} className="text-brand-bronze" />
-          {rows.length === 0 ? "Calcular necesidades" : "Recalcular"}
-        </button>
+        <Button icon={Sparkles} onClick={onCalculate}>Recalcular</Button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {kpis.map((k) => (
-          <div key={k.label} className="bg-white/[0.04] backdrop-blur-2xl border border-white/10 p-6 rounded-[2rem] shadow-[0_8px_32px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.1)]">
-            <p className="text-sm text-brand-porcelain/50 font-medium mb-1">{k.label}</p>
-            <p className={`text-4xl font-black ${k.alert ? "text-red-400" : "text-transparent bg-clip-text bg-gradient-to-br from-white to-white/60"}`}>{k.value}</p>
-          </div>
+      <KpiStrip>
+        <KpiCard label="Ítems cubiertos" value={`${rows.length - short} de ${rows.length}`} progress={{ value: rows.length - short, max: rows.length }} />
+        <KpiCard label="Ítems con faltante" value={short} tone={short > 0 ? "bad" : "ok"} />
+        <KpiCard label="Unidades necesarias" value={units} />
+      </KpiStrip>
+
+      <div className="glass flex flex-col gap-3 rounded-[24px] p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="font-serif text-lg">Mesas para la distribución</h2>
+          <p className="mt-1 text-sm text-soft">
+            {loadingTables ? (
+              "Revisando las mesas de este evento…"
+            ) : tables.length > 0 ? (
+              <>
+                {tables.length} {tables.length === 1 ? "mesa generada" : "mesas generadas"}, con {tables.reduce((s, t) => s + t.capacity, 0)} sillas repartidas. Se usan en la app móvil para distribuir a los invitados.
+              </>
+            ) : (
+              "Todavía no hay mesas para este evento. Se generan a partir de las mesas y sillas de esta lista."
+            )}
+          </p>
+        </div>
+        <Button icon={Armchair} onClick={generate} loading={generating} disabled={loadingTables}>
+          {tables.length > 0 ? "Regenerar mesas" : "Generar mesas"}
+        </Button>
+      </div>
+
+      <DataTable caption={`Ítems de ${eventName}`} minWidth={820} columns={COLUMNS}>
+        {rows.map((r) => (
+          <Row key={r.id}>
+            <Cell strong>{r.name}</Cell>
+            <Cell>{CATEGORY_LABELS[r.category]}</Cell>
+            <Cell align="right" strong>{r.qty}</Cell>
+            <Cell align="right">
+              {r.have}
+              {r.m && (r.m.lots.length > 1 || r.m.name !== r.name) && <span className="ml-auto block max-w-[140px] truncate text-xs text-muted">{r.m.lots.length > 1 ? `${r.m.lots.length} lotes` : r.m.name}</span>}
+            </Cell>
+            <Cell>
+              {r.missing > 0 ? <StatusPill tone="bad" icon={AlertTriangle}>Faltan {r.missing}</StatusPill> : <StatusPill tone="ok" icon={Check}>Cubierto</StatusPill>}
+            </Cell>
+            <Cell align="right" className="whitespace-nowrap">Bs. {r.unitCostBs}</Cell>
+            <Cell>
+              <div className="-mr-2 flex justify-end">
+                <IconButton icon={Trash2} danger label={`Quitar ${r.name} del evento`} onClick={() => removeItem(r.id)} />
+              </div>
+            </Cell>
+          </Row>
         ))}
-      </div>
-
-      {rows.length === 0 ? (
-        <div className="bg-white/[0.04] backdrop-blur-2xl border border-white/10 rounded-[2.5rem] p-12 flex flex-col items-center justify-center text-center min-h-[250px]">
-          <ClipboardList size={36} className="text-brand-bronze mb-4" />
-          <h3 className="text-xl font-bold text-white mb-2">Este evento aún no tiene ítems</h3>
-          <p className="text-brand-porcelain/50 text-sm max-w-md">Calcula lo que necesita según sus invitados y su montaje. Verás qué tienes en stock y qué te falta.</p>
-        </div>
-      ) : (
-        <div className="bg-white/[0.04] backdrop-blur-2xl border border-white/10 rounded-[2rem] overflow-hidden shadow-[0_8px_32px_rgba(0,0,0,0.3)]">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm min-w-[720px]">
-              <thead>
-                <tr className="text-xs uppercase tracking-wider text-brand-porcelain/50 border-b border-white/10">
-                  <th className="px-6 py-4 font-bold">Ítem</th>
-                  <th className="px-4 py-4 font-bold">Categoría</th>
-                  <th className="px-4 py-4 font-bold">Necesito</th>
-                  <th className="px-4 py-4 font-bold">En stock</th>
-                  <th className="px-4 py-4 font-bold">Faltan</th>
-                  <th className="px-4 py-4 font-bold">Reposición</th>
-                  <th className="px-6 py-4 font-bold text-right">Quitar</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.03] transition-colors">
-                    <td className="px-6 py-4 font-bold text-white">{r.name}</td>
-                    <td className="px-4 py-4 text-brand-porcelain/70">{CATEGORY_LABELS[r.category]}</td>
-                    <td className="px-4 py-4 text-white font-bold">{r.qty}</td>
-                    <td className="px-4 py-4 text-brand-porcelain/70">
-                      {r.have}
-                      {r.m && <span className="block text-[10px] text-brand-porcelain/40 truncate max-w-[140px]">{r.m.lots.length > 1 ? `${r.m.lots.length} lotes` : r.m.name}</span>}
-                    </td>
-                    <td className="px-4 py-4">
-                      <span className={`px-3 py-1 rounded-full text-[11px] font-bold border ${r.missing > 0 ? "bg-red-500/15 text-red-400 border-red-500/30" : "bg-green-500/15 text-green-400 border-green-500/30"}`}>
-                        {r.missing > 0 ? `Faltan ${r.missing}` : "Cubierto"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-4 text-brand-porcelain/70">Bs. {r.unitCostBs}</td>
-                    <td className="px-6 py-4">
-                      <div className="flex justify-end">
-                        <button onClick={() => removeItem(r.id)} className="p-2.5 bg-white/5 rounded-full hover:bg-red-500/20 hover:text-red-400 transition-all text-white/50 border border-white/10" title="Quitar del evento">
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      </DataTable>
     </>
   );
 }
