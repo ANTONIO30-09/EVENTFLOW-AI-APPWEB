@@ -32,5 +32,6 @@ export const getUserInventory = async (adminId: string) => {
 };
 
 export const deleteItem = async (itemId: string) => {
+  await deleteDoc(doc(db, "scan_items", `eventflow:item:${itemId}`));
   await deleteDoc(doc(db, "inventory", itemId));
 };

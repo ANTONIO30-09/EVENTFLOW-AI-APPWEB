@@ -3,19 +3,17 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import { jsPDF } from "jspdf";
-import { X, Download, Printer, FileText, Loader2 } from "lucide-react";
-import { InventoryItem } from "../types";
+import { doc, setDoc } from "firebase/firestore";
+import { Download, FileText, Loader2, Printer, QrCode } from "lucide-react";
+import { db } from "@/shared/lib/firebase";
+import { InventoryItem, CATEGORY_LABELS } from "../types";
+import Modal from "@/shared/components/ui/Modal";
+import Button from "@/shared/components/ui/Button";
+import { Field } from "@/shared/components/ui/Field";
 
 interface Props {
   item: InventoryItem;
   onClose: () => void;
-}
-
-interface UnitQR {
-  n: number;
-  label: string;
-  value: string;
-  url: string;
 }
 
 const escapeHtml = (text: string) =>
@@ -24,47 +22,50 @@ const escapeHtml = (text: string) =>
 const slugify = (text: string) =>
   text
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-zA-Z0-9]+/g, "-")
     .replace(/^-|-$/g, "")
     .toLowerCase();
 
 export default function QRModal({ item, onClose }: Props) {
-  const [qrs, setQrs] = useState<UnitQR[]>([]);
-  const total = Math.max(1, item.quantity || 1);
+  const [url, setUrl] = useState("");
+  const [copies, setCopies] = useState(4);
 
   useEffect(() => {
     let active = true;
     const build = async () => {
-      const list = await Promise.all(
-        Array.from({ length: total }, async (_, i) => {
-          const n = i + 1;
-          const value = `eventflow:item:${item.id}:${n}`;
-          const url = await QRCode.toDataURL(value, {
-            width: 320,
-            margin: 1,
-            errorCorrectionLevel: "M",
-          });
-          return { n, label: `${item.name} ${n}`, value, url };
-        })
-      );
-      if (active) setQrs(list);
+      // Un QR por ítem (tipo), no por unidad: identifica "esto es Silla Tiffany",
+      // no una silla puntual. Se pega una vez en la caja/bodega y sirve para todos los eventos.
+      const value = `eventflow:item:${item.id}`;
+      // El escáner móvil busca este valor como ID literal en `scan_items`.
+      await setDoc(doc(db, "scan_items", value), {
+        adminId: item.adminId,
+        itemId: item.id,
+        name: item.name,
+        location: CATEGORY_LABELS[item.category],
+      });
+      const dataUrl = await QRCode.toDataURL(value, {
+        width: 320,
+        margin: 1,
+        errorCorrectionLevel: "M",
+      });
+      if (active) setUrl(dataUrl);
     };
     build();
     return () => {
       active = false;
     };
-  }, [item.id, item.name, total]);
+  }, [item.id, item.name, item.adminId, item.category]);
 
-  const handleDownloadOne = (qr: UnitQR) => {
+  const handleDownload = () => {
     const link = document.createElement("a");
-    link.href = qr.url;
-    link.download = `qr-${slugify(item.name)}-${qr.n}.png`;
+    link.href = url;
+    link.download = `qr-${slugify(item.name)}.png`;
     link.click();
   };
 
   const handlePdf = () => {
-    if (qrs.length === 0) return;
+    if (!url) return;
     const pdf = new jsPDF({ unit: "mm", format: "a4" });
     const cols = 3;
     const rows = 4;
@@ -74,7 +75,7 @@ export default function QRModal({ item, onClose }: Props) {
     const marginY = (297 - rows * cellH) / 2;
     const perPage = cols * rows;
 
-    qrs.forEach((qr, i) => {
+    for (let i = 0; i < copies; i++) {
       const pos = i % perPage;
       if (i > 0 && pos === 0) pdf.addPage();
       const col = pos % cols;
@@ -84,27 +85,21 @@ export default function QRModal({ item, onClose }: Props) {
 
       pdf.setDrawColor(190);
       pdf.rect(x, y, cellW, cellH);
-      pdf.addImage(qr.url, "PNG", x + 9, y + 5, 45, 45);
+      pdf.addImage(url, "PNG", x + 9, y + 5, 45, 45);
       pdf.setFont("helvetica", "bold");
       pdf.setFontSize(11);
-      pdf.text(qr.label, x + cellW / 2, y + 56, { align: "center", maxWidth: cellW - 6 });
-      pdf.setFont("helvetica", "normal");
-      pdf.setFontSize(7);
-      pdf.text(`${qr.n} de ${total}`, x + cellW / 2, y + 63, { align: "center" });
-    });
+      pdf.text(item.name, x + cellW / 2, y + 56, { align: "center", maxWidth: cellW - 6 });
+    }
 
     pdf.save(`qr-${slugify(item.name)}.pdf`);
   };
 
   const handlePrint = () => {
-    if (qrs.length === 0) return;
+    if (!url) return;
     const win = window.open("", "_blank", "width=900,height=700");
     if (!win) return;
-    const cells = qrs
-      .map(
-        (qr) =>
-          `<div class="cell"><img src="${qr.url}" /><strong>${escapeHtml(qr.label)}</strong><small>${qr.n} de ${total}</small></div>`
-      )
+    const cells = Array.from({ length: copies })
+      .map(() => `<div class="cell"><img src="${url}" /><strong>${escapeHtml(item.name)}</strong></div>`)
       .join("");
     win.document.write(
       `<html><head><title>QR - ${escapeHtml(item.name)}</title>` +
@@ -114,7 +109,6 @@ export default function QRModal({ item, onClose }: Props) {
         `.cell{border:1px solid #bbb;padding:4mm;text-align:center;break-inside:avoid}` +
         `.cell img{width:42mm;height:42mm}` +
         `.cell strong{display:block;font-size:13px;margin-top:2mm}` +
-        `.cell small{color:#666;font-size:10px}` +
         `</style></head><body><div class="grid">${cells}</div>` +
         `<script>window.onload=function(){window.print();}<\/script>` +
         `</body></html>`
@@ -123,57 +117,44 @@ export default function QRModal({ item, onClose }: Props) {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="w-full max-w-3xl bg-[#0d131f] border border-white/10 rounded-[2rem] shadow-2xl p-8 flex flex-col max-h-[90vh]">
-        <div className="flex items-start justify-between mb-4">
-          <div>
-            <h2 className="text-xl font-bold text-white">{item.name}</h2>
-            <p className="text-xs text-brand-porcelain/50">
-              {total} {total === 1 ? "código QR" : "códigos QR"} · uno por unidad
-            </p>
-          </div>
-          <button onClick={onClose} className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-white/60 hover:text-white transition-colors" title="Cerrar">
-            <X size={18} />
-          </button>
+    <Modal
+      title={item.name}
+      subtitle="Un solo código: identifica este ítem, no una unidad."
+      icon={QrCode}
+      onClose={onClose}
+      width="max-w-md"
+      footer={
+        <>
+          <Button icon={Printer} onClick={handlePrint} disabled={!url}>Imprimir</Button>
+          <Button variant="primary" icon={FileText} onClick={handlePdf} disabled={!url}>Descargar PDF</Button>
+        </>
+      }
+    >
+      {!url ? (
+        <div role="status" className="flex justify-center py-16">
+          <Loader2 className="animate-spin text-brand-bronze-light" size={30} aria-hidden />
+          <span className="sr-only">Generando el código…</span>
         </div>
-
-        <div className="flex gap-3 mb-4">
-          <button onClick={handlePdf} disabled={qrs.length === 0} className="flex-1 py-3 bg-gradient-to-r from-brand-bronze to-[#FFD700] text-brand-night rounded-xl text-sm font-bold hover:scale-[1.02] transition-all flex items-center justify-center gap-2 disabled:opacity-50">
-            <FileText size={16} />
-            Descargar PDF
+      ) : (
+        <div className="flex flex-col items-center gap-4">
+          <button
+            type="button"
+            onClick={handleDownload}
+            aria-label={`Descargar el QR de ${item.name} en PNG`}
+            className="group w-48 rounded-[18px] bg-brand-porcelain p-3 text-brand-night transition-transform duration-150 active:scale-[0.97]"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={url} alt="" className="w-full mix-blend-multiply" />
+            <span className="mt-1.5 flex items-center justify-center gap-1.5 text-[13px] font-semibold">
+              <span>Descargar PNG</span>
+              <Download size={13} aria-hidden className="shrink-0 text-brand-gray group-hover:text-brand-night" />
+            </span>
           </button>
-          <button onClick={handlePrint} disabled={qrs.length === 0} className="flex-1 py-3 bg-white/5 border border-white/10 rounded-xl text-sm font-bold text-white hover:bg-white/10 transition-all flex items-center justify-center gap-2 disabled:opacity-50">
-            <Printer size={16} className="text-brand-bronze" />
-            Imprimir todas
-          </button>
+          <Field label="Copias a imprimir" htmlFor="qr-copies" hint="Pégalas en cada caja o bodega donde guardes este ítem." className="w-full max-w-xs">
+            <input id="qr-copies" type="number" min={1} max={50} value={copies} onChange={(e) => setCopies(Math.max(1, Number(e.target.value)))} className="field" />
+          </Field>
         </div>
-
-        <p className="text-[11px] text-brand-porcelain/40 mb-3">Haz clic en un QR para descargar solo ese en PNG.</p>
-
-        <div className="overflow-y-auto no-scrollbar flex-1 min-h-0">
-          {qrs.length === 0 ? (
-            <div className="flex justify-center py-12"><Loader2 className="animate-spin text-brand-bronze" size={32} /></div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              {qrs.map((qr) => (
-                <button
-                  key={qr.n}
-                  onClick={() => handleDownloadOne(qr)}
-                  title="Descargar PNG"
-                  className="group bg-white/[0.04] border border-white/10 rounded-2xl p-3 flex flex-col items-center hover:border-brand-bronze/50 transition-all"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={qr.url} alt={qr.label} className="w-full max-w-[140px] bg-white rounded-lg p-1" />
-                  <span className="mt-2 text-sm font-bold text-white text-center">{qr.label}</span>
-                  <span className="text-[10px] text-brand-porcelain/40 flex items-center gap-1 group-hover:text-brand-bronze transition-colors">
-                    <Download size={10} /> PNG
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 }
