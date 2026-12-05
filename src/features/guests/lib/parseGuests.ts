@@ -7,6 +7,7 @@ export interface ParsedRow {
   raw: string;
   name: string;
   phone: string;
+  familyGroup: string;
   status: RowStatus;
   note?: string;
 }
@@ -67,10 +68,18 @@ export const normalizePhone = (raw: string): PhoneResult => {
 export const parseGuestText = (text: string, existing: Guest[]): ParsedRow[] => {
   const seen = new Set(existing.map((g) => nameKey(g.name)));
   const rows: ParsedRow[] = [];
+  let currentGroup = "";
 
   text.split(/\r?\n/).forEach((rawLine, index) => {
     const raw = rawLine.trim();
     if (!raw) return;
+
+    // Una línea que termina en ":" y no trae teléfono agrupa a los invitados
+    // de abajo (familia, amigos, trabajo, etc.) en vez de ser un invitado.
+    if (raw.endsWith(":") && !PHONE_RE.test(raw)) {
+      currentGroup = tidyName(raw.slice(0, -1));
+      return;
+    }
 
     const line = raw.replace(/^\d{1,3}\s*[.)]\s+/, "").replace(/^\d{1,3}\s+-\s+/, "");
     const match = line.match(PHONE_RE);
@@ -79,7 +88,7 @@ export const parseGuestText = (text: string, existing: Guest[]): ParsedRow[] => 
     const name = tidyName(namePart);
     const phone = normalizePhone(phoneRaw);
 
-    const base = { line: index + 1, raw, name, phone: phone.phone };
+    const base = { line: index + 1, raw, name, phone: phone.phone, familyGroup: currentGroup };
 
     if (name.length < 3 || !/[a-zA-ZÀ-ÿ]/.test(name)) {
       rows.push({ ...base, status: "error", note: "Falta el nombre" });
