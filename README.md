@@ -1,7 +1,7 @@
-# 🎉 EventFlow AI - Admin Panel (Web)
+# 🎉 EventFlow AI — Admin Panel (Web)
 
 > **Plataforma web de gestión logística para eventos de alta gama.**  
-> Panel de administración desarrollado en Next.js para complementar la aplicación móvil de EventFlow AI.
+> Panel de administración en Next.js para complementar la app móvil de EventFlow AI.
 
 ---
 
@@ -11,127 +11,147 @@
 2. [Stack Tecnológico](#-stack-tecnológico)
 3. [Sistema de Diseño](#-sistema-de-diseño)
 4. [Arquitectura del Proyecto](#-arquitectura-del-proyecto)
-5. [Características Actuales](#-características-actuales)
+5. [Progreso y Roadmap](#️-progreso-y-roadmap)
 6. [Instalación y Configuración](#-instalación-y-configuración)
 7. [Despliegue](#-despliegue)
-8. [Roadmap](#-roadmap)
+8. [Licencia](#-licencia)
 
 ---
 
 ## 🎯 Sobre el Proyecto
 
-**EventFlow AI Admin** es la interfaz web diseñada para los organizadores de eventos. A diferencia de la aplicación móvil (Flutter) destinada al personal de campo y check-in, esta plataforma web está pensada para la administración centralizada: creación de eventos, gestión de inventario global, generación de códigos QR y configuración de la distribución de mesas con Inteligencia Artificial.
+**EventFlow AI Admin** es la interfaz web para el administrador de eventos. Permite gestionar eventos y salones, invitados, inventario físico y su liquidación de garantía, usuarios (organizadores y staff) y reportes, conectándose al mismo backend de Firebase (Firestore + Auth) que usa la app móvil del personal de campo.
 
-El proyecto está diseñado bajo una **arquitectura desacoplada**, conectándose al mismo backend de Firebase (Firestore + Auth) que la aplicación móvil.
+El acceso está controlado por un modelo de cuatro roles —`admin`, `organizador`, `staff` y `pendiente`— evaluado del lado del servidor por las reglas de seguridad de Cloud Firestore (`firestore.rules`, en el repositorio de la app móvil, que comparte el mismo proyecto de Firebase). Este panel web es exclusivo del rol `admin`.
 
 ---
 
-## 🛠️ Stack Tecnológico
+## 🛠 Stack Tecnológico
 
-- **Framework:** Next.js 16 (App Router + Turbopack)
-- **Lenguaje:** TypeScript
-- **Estilos:** Tailwind CSS v4
-- **Animaciones:** Framer Motion
-- **Iconos:** Lucide React
-- **Backend:** Firebase (Firestore, Authentication)
+- **Framework:** Next.js 16 (App Router + Turbopack), exportado como sitio estático (`output: "export"`).
+- **Lenguaje:** TypeScript + React 19.
+- **Backend:** Firebase (Firestore + Authentication), compartido con la app móvil.
+- **Formularios y validación:** `react-hook-form` + `zod`.
+- **Mapas:** `leaflet` / `react-leaflet` (ubicación de salones).
+- **Códigos QR:** `qrcode` (generación) — un código por tipo de ítem de inventario, no por unidad física.
+- **PDF:** `jspdf` (pases de invitados, hojas de QR para imprimir).
+- **Animaciones:** `framer-motion`.
+- **Iconografía:** `lucide-react`.
 
 ---
 
 ## 🎨 Sistema de Diseño
 
-La identidad visual se mantiene sincronizada con la app móvil para ofrecer una experiencia de marca unificada.
+Misma paleta que la app móvil, definida en `src/app/globals.css`:
 
 | Color | Hex | Uso |
 |-------|-----|-----|
-| **Azul Noche** | #0d131f (Fondo custom) | Fondo principal y superposiciones |
-| **Porcelana** | #FBF9F4 | Textos principales y superficies claras |
-| **Oro / Bronce** | #B8863E / #FFD700 | Acentos, botones, iluminación neón |
-| **Verde Salvia** | #3E7A5C | Estados de éxito (Check-in aprobado) |
+| **Azul Noche** | `#1B2A3D` | Fondo principal |
+| **Porcelana** | `#FBF9F4` | Texto e iconos sobre fondo oscuro |
+| **Bronce** | `#B8863E` | Acentos, botones primarios |
+| **Verde Salvia** | `#3E7A5C` | Estados de éxito |
+| **Ladrillo** | `#A63D40` | Alertas y errores |
 
-- **Tipografías:** Playfair Display (títulos editoriales), Great Vibes (caligrafía de lujo), Inter (textos de interfaz).
-- **Efectos Visuales:** Glassmorphism (tarjetas translúcidas), animaciones de luces Bokeh, partículas doradas constantes y texto neón con gradientes radiales.
+- **Tipografía:** `Fraunces` (serif, títulos) e `Inter` (sans, cuerpo).
+- **Efecto vidrio:** utilidad `glass` (fondo translúcido con reflejo diagonal), reservada para una o dos superficies por pantalla para no afectar el rendimiento.
 
 ---
 
-## 🏗️ Arquitectura del Proyecto
+## 🏗 Arquitectura del Proyecto
 
-El proyecto implementa una **Arquitectura Basada en Características (Feature-Based Architecture)**, ideal para escalar a futuro:
+Organizado por *feature* (no por tipo de archivo): cada carpeta de `src/features/` trae sus propios componentes, hooks, servicios de Firestore y tipos.
 
-```text
+```
 src/
-├── app/                      # Enrutamiento y páginas (Next.js App Router)
-│   ├── (auth)/login/         # Pantallas de autenticación (Público)
-│   ├── (dashboard)/          # Panel de administración (Privado)
-│   └── page.tsx              # Landing Page (Pública)
-├── features/                 # Módulos de lógica de negocio (Dominios)
-│   ├── auth/                 # Lógica y componentes de sesión
-│   ├── events/               # CRUD de eventos
-│   ├── users/                # Gestión de staff y organizadores
-│   ├── inventory/            # Generación y escaneo de QR
-│   └── ai-seating/           # Configuración de distribución con IA
-├── shared/                   # Código compartido
-│   ├── components/ui/        # Componentes genéricos (Botones, Modales)
-│   ├── components/layout/    # Sidebar, Topbar
-│   └── lib/                  # Configuración de Firebase (firebase.ts)
-└── assets/                   # Imágenes y recursos locales
+├── app/
+│   ├── (auth)/              # Login y registro
+│   └── (dashboard)/
+│       └── dashboard/
+│           ├── page.tsx         # Inicio (KPIs y próximos eventos)
+│           ├── events/          # Mis eventos
+│           ├── guests/          # Invitados por evento
+│           ├── inventory/       # Stock, inventario por evento, QR y liquidación de garantía
+│           ├── venues/          # Salones recurrentes
+│           ├── staff/           # Gestión de usuarios (organizador/staff)
+│           ├── reports/         # Reportes con exportación CSV
+│           ├── ai-seating/      # Distribución IA (placeholder, no implementada en el panel web)
+│           └── settings/        # Perfil y seguridad de la cuenta
+├── features/
+│   ├── auth/                # Autenticación, perfiles y roles
+│   ├── events/               # Eventos y salones asociados
+│   ├── guests/                # Invitados: CRUD, importación agrupada por texto, pases QR
+│   ├── inventory/            # Stock, ítems por evento, QR por tipo de ítem, mesas de distribución, liquidación de daños
+│   ├── users/                 # Alta y asignación de organizadores/staff
+│   ├── venues/                # Salones del administrador
+│   └── reports/               # Agregaciones para los reportes
+└── shared/
+    ├── components/ui/        # Design system (Button, Modal, DataTable, KpiCard, etc.)
+    └── lib/                   # Firebase, confirmaciones, utilidades
 ```
 
 ---
 
-## ✨ Características Actuales (Fase 1 - Landing)
+## 🗺️ Progreso y Roadmap
 
-- **Hero Cinemático:** Video de fondo en bucle (CHAMPAG.mp4), texto caligráfico en neón dorado con animación de trazo (Clip-path), y partículas doradas cayendo.
-- **Storytelling Dinámico:** Sección que alterna frases inspiracionales automáticamente, sobre un fondo oscuro con luces Bokeh en constante movimiento (tonos oro/blanco).
-- **Slider de Presentación:** Carrusel de imágenes de alta calidad (Bodas, Quinceañeros, Eventos Corporativos) con transiciones suaves y adaptabilidad móvil.
-- **Navbar Transparente:** Barra de navegación minimalista con botones directos para "Iniciar Sesión" y "Registrarse".
+*Actualizado al 5 de diciembre de 2026.*
+
+**Completado:**
+
+- [x] Autenticación y modelo de roles (`admin` dueño del sistema; crea y gestiona `organizador`/`staff`).
+- [x] CRUD de eventos, con salón, aforo y configuración de montaje y garantía.
+- [x] Gestión de salones recurrentes (medidas, aforo, tipo de montaje por defecto).
+- [x] Invitados por evento: alta individual, edición, pases QR, exportación a PDF.
+- [x] Importación de invitados desde texto pegado, con reconocimiento de nombre/teléfono en cualquier orden y agrupación por familia/amigos mediante encabezados (`Familia García:`).
+- [x] Stock general de inventario y cálculo automático de lo que necesita cada evento (`event_items`), comparado contra el stock disponible.
+- [x] Código QR por tipo de ítem de inventario (no por unidad física), con impresión de varias copias.
+- [x] Generación automática de las mesas de un evento (`seating_tables`) a partir de las mesas y sillas que tiene asignadas, repartiendo la capacidad entre ellas — alimenta la distribución de la app móvil.
+- [x] Liquidación de garantía: registro de daños/pérdidas de un evento y cálculo del monto a devolver o cobrar.
+- [x] Gestión de usuarios: alta con o sin correo, credenciales imprimibles, asignación a eventos, activar/desactivar.
+- [x] Reportes de asistencia, mesas, inventario y equipo, con exportación a CSV.
+
+**Pendiente:**
+
+- [ ] **Distribución IA en el panel web:** la pantalla `ai-seating` sigue siendo un placeholder ("Coming Soon"); la distribución real solo se genera y aprueba desde la app móvil.
+- [ ] **Indicador de cierre de inventario:** el panel no muestra todavía si el inventario de un evento ya fue cerrado desde la app móvil (campo `inventoryClosed` de `events`).
+- [ ] **Paginación de listas largas** (invitados, inventario) para eventos con cientos de registros.
 
 ---
 
-## 🚀 Instalación y Configuración
+## ⚙️ Instalación y Configuración
 
-1. **Clonar el repositorio:**
-git clone https://github.com/ANTONIO30-09/EVENTFLOW-AI-APPWEB.git
-cd EVENTFLOW-AI-APPWEB
+1. **Clonar e instalar dependencias:**
+   ```bash
+   git clone https://github.com/ANTONIO30-09/EVENTFLOW-AI-APPWEB.git
+   cd eventflow-admin
+   npm install
+   ```
 
-2. **Instalar dependencias:**
-npm install
+2. **Configurar Firebase:** este panel usa el **mismo proyecto de Firebase** que la app móvil (Firestore + Auth). Copia las credenciales web del proyecto a `.env.local` (ver `src/shared/lib/firebase.ts` para las variables esperadas).
 
-3. **Variables de Entorno:**
-Crea un archivo .env.local en la raíz del proyecto y agrega las credenciales de tu proyecto de Firebase:
-NEXT_PUBLIC_FIREBASE_API_KEY="tu_api_key"
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN="tu_auth_domain"
-NEXT_PUBLIC_FIREBASE_PROJECT_ID="tu_project_id"
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET="tu_storage_bucket"
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID="tu_sender_id"
-NEXT_PUBLIC_FIREBASE_APP_ID="tu_app_id"
-
-4. **Ejecutar el servidor de desarrollo:**
-npm run dev
-
-Abre http://localhost:3000 en tu navegador.
+3. **Ejecutar en desarrollo:**
+   ```bash
+   npm run dev
+   ```
 
 ---
 
 ## 🌐 Despliegue
 
-Para generar la versión de producción y subirla a Firebase Hosting (o Vercel):
+Next.js exporta un sitio estático (`npm run build`, salida en `out/`) publicado en Firebase Hosting bajo el target `admin-web`:
 
+```bash
 npm run build
-firebase deploy --only hosting:admin
+firebase deploy --only hosting:admin-web
+```
+
+Las reglas de seguridad de Firestore (`firestore.rules`) se administran y despliegan desde el repositorio de la app móvil, ya que ambos comparten el mismo proyecto de Firebase:
+
+```bash
+firebase deploy --only firestore:rules
+```
 
 ---
 
-## 🗺️ Roadmap (Próximas fases)
+## 📄 Licencia
 
-- [ ] **Autenticación Real:** Conectar la pantalla de Login con Firebase Auth y validar el rol organizador.
-- [ ] **Dashboard del Administrador:** Crear el layout con Sidebar y métricas en tiempo real.
-- [ ] **Gestión de Eventos:** Formulario para crear eventos y generar códigos QR para el mobiliario.
-- [ ] **Integración con IA:** Interfaz web para configurar las reglas y lanzar la generación de mesas desde la nube.
-
----
-
-## ✒️ Autor
-
-**ANTONIO30-09** - https://github.com/ANTONIO30-09
-
-> Proyecto desarrollado para la Universidad Privada Franz Tamayo (Unifranz) - Cochabamba, Bolivia.
+Proyecto desarrollado para la Universidad Privada Franz Tamayo (Unifranz) - Cochabamba, Bolivia.
